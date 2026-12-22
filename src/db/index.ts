@@ -1,23 +1,16 @@
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import { drizzle as drizzleNeon } from "drizzle-orm/neon-serverless";
-import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
-import { Pool as PgPool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import * as schema from "./schema";
 
-type NeonDb = ReturnType<typeof drizzleNeon<typeof schema>>;
-type PgDb = ReturnType<typeof drizzlePg<typeof schema>>;
-export type AppDatabase = NeonDb | PgDb;
+export type AppDatabase = ReturnType<typeof drizzle<typeof schema>>;
 
 let _db: AppDatabase | null = null;
-
-function isNeonUrl(url: string): boolean {
-  return url.includes("neon.tech") || url.includes("neon-");
-}
+let _pool: Pool | null = null;
 
 /**
  * Lazy DB initialization (build-time safe on Vercel, no Proxy wrappers).
- * Uses @neondatabase/serverless Pool on Neon (supports full SQL transactions)
- * and standard node-postgres Pool for local/CI isolated PostgreSQL tests.
+ * Uses node-postgres Pool with Neon's pooled connection string (sslmode=require),
+ * supporting full ACID SQL transactions on both Vercel Functions and local/CI Postgres.
  */
 export function getDb(): AppDatabase {
   if (_db) return _db;
@@ -27,23 +20,28 @@ export function getDb(): AppDatabase {
     throw new Error("DATABASE_URL environment variable is not configured.");
   }
 
-  if (isNeonUrl(connectionString)) {
-    // Enable WebSocket fetch/pool compatibility in Node 22+ & Vercel Fluid Compute
-    if (typeof WebSocket !== "undefined") {
-      neonConfig.webSocketConstructor = WebSocket;
-    }
-    const pool = new Pool({ connectionString });
-    _db = drizzleNeon(pool, { schema });
-  } else {
-    const pool = new PgPool({ connectionString });
-    _db = drizzlePg(pool, { schema });
-  }
+  const isLocal =
+    connectionString.includes("localhost") ||
+    connectionString.includes("127.0.0.1");
 
+  _pool = new Pool({
+    connectionString,
+    max: 10,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 10_000,
+    ...(isLocal ? {} : { ssl: { rejectUnauthorized: false } }),
+  });
+
+  _db = drizzle(_pool, { schema });
   return _db;
 }
 
-export function resetDbForTests(): void {
-  _db = null;
+export async function closeDb(): Promise<void> {
+  if (_pool) {
+    await _pool.end();
+    _pool = null;
+    _db = null;
+  }
 }
 
 export { schema };

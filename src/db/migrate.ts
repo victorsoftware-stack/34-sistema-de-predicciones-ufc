@@ -1,34 +1,29 @@
 import "dotenv/config";
-import { migrate as migrateNeon } from "drizzle-orm/neon-serverless/migrator";
-import { migrate as migratePg } from "drizzle-orm/node-postgres/migrator";
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import { drizzle as drizzleNeon } from "drizzle-orm/neon-serverless";
-import { Pool as PgPool } from "pg";
-import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 
 async function runMigrations() {
-  const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
+  const connectionString =
+    process.env.DIRECT_URL ||
+    process.env.DATABASE_URL_UNPOOLED ||
+    process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error("DIRECT_URL or DATABASE_URL is required to run migrations.");
   }
 
+  const isLocal =
+    connectionString.includes("localhost") ||
+    connectionString.includes("127.0.0.1");
+
   console.log("🚀 Running Drizzle migrations...");
-
-  if (connectionString.includes("neon.tech") || connectionString.includes("neon-")) {
-    if (typeof WebSocket !== "undefined") {
-      neonConfig.webSocketConstructor = WebSocket;
-    }
-    const pool = new Pool({ connectionString });
-    const db = drizzleNeon(pool);
-    await migrateNeon(db, { migrationsFolder: "./drizzle" });
-    await pool.end();
-  } else {
-    const pool = new PgPool({ connectionString });
-    const db = drizzlePg(pool);
-    await migratePg(db, { migrationsFolder: "./drizzle" });
-    await pool.end();
-  }
-
+  const pool = new Pool({
+    connectionString,
+    ...(isLocal ? {} : { ssl: { rejectUnauthorized: false } }),
+  });
+  const db = drizzle(pool);
+  await migrate(db, { migrationsFolder: "./drizzle" });
+  await pool.end();
   console.log("✅ Migrations applied successfully!");
 }
 
