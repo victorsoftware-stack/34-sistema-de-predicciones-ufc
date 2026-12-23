@@ -3,12 +3,16 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Activity,
+  ChevronDown,
+  ChevronUp,
   Crown,
   Check,
   Flame,
   Lock,
   ShieldAlert,
   Sparkles,
+  Swords,
   Trophy,
 } from "lucide-react";
 import { useApp } from "./AppProvider";
@@ -27,9 +31,26 @@ export interface FighterDto {
   noContests: number;
   heightCm: number;
   reachCm: number;
+  legReachCm: number;
+  age: number;
+  weightLbs: number;
+  koWins: number;
+  subWins: number;
+  decWins: number;
+  slpm: number;
+  strAccPct: number;
+  sapm: number;
+  strDefPct: number;
+  tdAvg: number;
+  tdAccPct: number;
+  tdDefPct: number;
+  subAvg: number;
+  avgFightTime: string;
+  fightingStyle: string;
   stance: "Orthodox" | "Southpaw" | "Switch";
   recentForm: string;
   avatarColor: string;
+  imageUrl: string;
 }
 
 export interface BoutDto {
@@ -46,6 +67,16 @@ export interface BoutDto {
   resultRound: number | null;
   resultTime: string | null;
   resultNotes: string | null;
+  oddsRed: string;
+  oddsBlue: string;
+  redSigStrikes: number | null;
+  blueSigStrikes: number | null;
+  redTakedowns: number | null;
+  blueTakedowns: number | null;
+  redControlTime: string | null;
+  blueControlTime: string | null;
+  fightAnalysisEs: string;
+  fightAnalysisEn: string;
   weightClass: {
     nameEs: string;
     nameEn: string;
@@ -89,13 +120,68 @@ function formatReach(cm: number): string {
   return `${cm}cm (${inches}")`;
 }
 
-function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
+function StatCompareRow({
+  label,
+  redVal,
+  blueVal,
+  redDisplay,
+  blueDisplay,
+  lowerIsBetter = false,
+}: {
+  label: string;
+  redVal: number;
+  blueVal: number;
+  redDisplay: string;
+  blueDisplay: string;
+  lowerIsBetter?: boolean;
+}) {
+  const maxVal = Math.max(redVal, blueVal, 1);
+  const redWidth = Math.min(100, Math.round((redVal / maxVal) * 100));
+  const blueWidth = Math.min(100, Math.round((blueVal / maxVal) * 100));
+  const redWins = lowerIsBetter ? redVal < blueVal : redVal > blueVal;
+  const blueWins = lowerIsBetter ? blueVal < redVal : blueVal > redVal;
+
+  return (
+    <div className="space-y-1">
+      <div className="grid grid-cols-3 items-center text-[11px]">
+        <span
+          className={`font-mono font-bold ${
+            redWins
+              ? "text-red-600 dark:text-red-400"
+              : "text-[var(--text-primary)]"
+          }`}
+        >
+          {redDisplay}
+        </span>
+        <span className="text-center text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+          {label}
+        </span>
+        <span
+          className={`text-right font-mono font-bold ${
+            blueWins
+              ? "text-blue-600 dark:text-blue-400"
+              : "text-[var(--text-primary)]"
+          }`}
+        >
+          {blueDisplay}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <div className="flex h-1.5 justify-end overflow-hidden rounded-full bg-[var(--bg-surface)]">
+          <div
+            className="rounded-full bg-red-600 transition-all"
+            style={{ width: `${redWidth}%` }}
+          />
+        </div>
+        <div className="flex h-1.5 justify-start overflow-hidden rounded-full bg-[var(--bg-surface)]">
+          <div
+            className="rounded-full bg-blue-600 transition-all"
+            style={{ width: `${blueWidth}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 interface BoutCardProps {
@@ -121,6 +207,9 @@ export function BoutCard({
   );
   const [isLock, setIsLock] = useState<boolean>(
     bout.myPick?.isLockOfNight ?? false
+  );
+  const [showFullStats, setShowFullStats] = useState<boolean>(
+    bout.segment === "MAIN_EVENT"
   );
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -149,6 +238,9 @@ export function BoutCard({
       ? `${bout.weightClass.nameEs} (${bout.weightClass.limitLbs} lbs)`
       : `${bout.weightClass.nameEn} (${bout.weightClass.limitLbs} lbs)`
     : "";
+
+  const analysisText =
+    locale === "es" ? bout.fightAnalysisEs : bout.fightAnalysisEn;
 
   const roundsArray = Array.from(
     { length: bout.scheduledRounds },
@@ -249,45 +341,56 @@ export function BoutCard({
         </div>
       </div>
 
-      {/* Tale of the Tape Matchup */}
+      {/* Matchup Header with Real Fighter Portraits */}
       <div className="p-4 sm:p-5">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-11 md:items-center">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-11 md:items-stretch">
           {/* RED CORNER */}
           <button
             type="button"
             disabled={!canPick}
             onClick={() => canPick && setWinnerId(red.id)}
             data-testid={`pick-red-${bout.boutOrder}`}
-            className={`md:col-span-5 flex flex-col rounded-xl border p-3.5 text-left transition ${
+            className={`md:col-span-5 flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
               winnerId === red.id
                 ? "border-red-600 bg-red-600/10 ring-2 ring-red-600/40"
                 : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 hover:border-red-500/50"
             } ${!canPick ? "cursor-default" : "cursor-pointer"}`}
           >
-            <div className="flex items-center gap-3">
-              <div
-                className="clip-octagon flex h-12 w-12 shrink-0 items-center justify-center text-sm font-black text-white shadow"
-                style={{ backgroundColor: red.avatarColor }}
-              >
-                {getInitials(red.fullName)}
+            <div className="flex items-center gap-3.5">
+              {/* Fighter Portrait */}
+              <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border-2 border-red-600/70 bg-gradient-to-b from-red-950/60 to-slate-950 shadow-md">
+                <img
+                  src={red.imageUrl || `/images/fighters/${red.slug}.png`}
+                  alt={red.fullName}
+                  className="h-full w-full object-cover object-top"
+                  loading="lazy"
+                />
+                {red.isChampion && (
+                  <span className="absolute bottom-0.5 right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-black shadow">
+                    <Crown className="h-3 w-3" />
+                  </span>
+                )}
               </div>
+
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-red-400">
                     {t.bout.redCorner} • {red.countryCode}
                   </span>
-                  {red.isChampion && (
-                    <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400">
-                      <Crown className="h-2.5 w-2.5" /> C
+                  {red.isChampion ? (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400">
+                      {t.bout.champion}
                     </span>
-                  )}
-                  {!red.isChampion && red.ranking !== null && (
+                  ) : red.ranking !== null ? (
                     <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
                       #{red.ranking}
                     </span>
-                  )}
+                  ) : null}
+                  <span className="rounded bg-red-600/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-red-600 dark:text-red-400">
+                    {bout.oddsRed}
+                  </span>
                 </div>
-                <h3 className="truncate text-base font-black text-[var(--text-primary)]">
+                <h3 className="mt-0.5 truncate text-base font-black text-[var(--text-primary)]">
                   {red.fullName}
                 </h3>
                 {red.nickname && (
@@ -295,56 +398,74 @@ export function BoutCard({
                     &ldquo;{red.nickname}&rdquo;
                   </p>
                 )}
+                <p className="mt-1 text-[11px] font-semibold text-[var(--text-secondary)]">
+                  {red.fightingStyle}
+                </p>
               </div>
+
               {bout.winnerFighterId === red.id && (
                 <Trophy className="h-5 w-5 shrink-0 text-amber-500" />
               )}
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-1.5 text-[11px] text-[var(--text-secondary)]">
+            {/* Key Quick Stats */}
+            <div className="mt-3 grid grid-cols-2 gap-x-2 gap-y-1 border-t border-[var(--border-subtle)] pt-2.5 text-[11px] text-[var(--text-secondary)]">
               <div>
-                <span className="font-semibold text-[var(--text-primary)]">
+                <span className="font-bold text-[var(--text-primary)]">
                   {formatRecord(red)}
                 </span>{" "}
-                ({t.bout.record})
+                ({t.bout.age}: {red.age})
               </div>
-              <div>{red.stance}</div>
+              <div className="text-right font-semibold text-[var(--text-primary)]">
+                {red.stance}
+              </div>
               <div>
                 {t.bout.height}: {formatHeight(red.heightCm)}
               </div>
-              <div>
+              <div className="text-right">
                 {t.bout.reach}: {formatReach(red.reachCm)}
               </div>
             </div>
 
-            <div className="mt-2 flex items-center gap-1">
-              <span className="mr-1 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
-                {t.bout.form}:
-              </span>
-              {red.recentForm.split("").map((ch, i) => (
-                <span
-                  key={i}
-                  className={`flex h-4 w-4 items-center justify-center rounded text-[9px] font-black text-white ${
-                    ch === "W"
-                      ? "bg-emerald-600"
-                      : ch === "L"
-                        ? "bg-red-600"
-                        : "bg-slate-500"
-                  }`}
-                >
-                  {ch}
+            {/* Finish Method Pills + Form */}
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 text-[10px] font-bold">
+                <span className="rounded bg-red-600/15 px-1.5 py-0.5 text-red-600 dark:text-red-400">
+                  {red.koWins} KO
                 </span>
-              ))}
+                <span className="rounded bg-purple-600/15 px-1.5 py-0.5 text-purple-600 dark:text-purple-400">
+                  {red.subWins} SUB
+                </span>
+                <span className="rounded bg-slate-500/15 px-1.5 py-0.5 text-[var(--text-secondary)]">
+                  {red.decWins} DEC
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                {red.recentForm.split("").map((ch, i) => (
+                  <span
+                    key={i}
+                    className={`flex h-4 w-4 items-center justify-center rounded text-[9px] font-black text-white ${
+                      ch === "W"
+                        ? "bg-emerald-600"
+                        : ch === "L"
+                          ? "bg-red-600"
+                          : "bg-slate-500"
+                    }`}
+                  >
+                    {ch}
+                  </span>
+                ))}
+              </div>
             </div>
           </button>
 
           {/* VS CENTER */}
-          <div className="md:col-span-1 flex flex-col items-center justify-center gap-1">
+          <div className="md:col-span-1 flex flex-col items-center justify-center gap-1.5 py-1">
             {isMainOrTitle && (
               <img
                 src="/images/championship-belt.jpg"
                 alt="Championship Belt"
-                className="h-9 w-9 rounded-full border border-amber-500/50 object-cover shadow"
+                className="h-10 w-10 rounded-full border border-amber-500/50 object-cover shadow"
               />
             )}
             <span className="text-sm font-black tracking-widest text-[var(--text-secondary)]">
@@ -358,36 +479,47 @@ export function BoutCard({
             disabled={!canPick}
             onClick={() => canPick && setWinnerId(blue.id)}
             data-testid={`pick-blue-${bout.boutOrder}`}
-            className={`md:col-span-5 flex flex-col rounded-xl border p-3.5 text-left transition ${
+            className={`md:col-span-5 flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
               winnerId === blue.id
                 ? "border-blue-600 bg-blue-600/10 ring-2 ring-blue-600/40"
                 : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 hover:border-blue-500/50"
             } ${!canPick ? "cursor-default" : "cursor-pointer"}`}
           >
-            <div className="flex items-center gap-3">
-              <div
-                className="clip-octagon flex h-12 w-12 shrink-0 items-center justify-center text-sm font-black text-white shadow"
-                style={{ backgroundColor: blue.avatarColor }}
-              >
-                {getInitials(blue.fullName)}
+            <div className="flex items-center gap-3.5">
+              {/* Fighter Portrait */}
+              <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border-2 border-blue-600/70 bg-gradient-to-b from-blue-950/60 to-slate-950 shadow-md">
+                <img
+                  src={blue.imageUrl || `/images/fighters/${blue.slug}.png`}
+                  alt={blue.fullName}
+                  className="h-full w-full object-cover object-top"
+                  loading="lazy"
+                />
+                {blue.isChampion && (
+                  <span className="absolute bottom-0.5 right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-black shadow">
+                    <Crown className="h-3 w-3" />
+                  </span>
+                )}
               </div>
+
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[10px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400">
                     {t.bout.blueCorner} • {blue.countryCode}
                   </span>
-                  {blue.isChampion && (
-                    <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400">
-                      <Crown className="h-2.5 w-2.5" /> C
+                  {blue.isChampion ? (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400">
+                      {t.bout.champion}
                     </span>
-                  )}
-                  {!blue.isChampion && blue.ranking !== null && (
+                  ) : blue.ranking !== null ? (
                     <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
                       #{blue.ranking}
                     </span>
-                  )}
+                  ) : null}
+                  <span className="rounded bg-blue-600/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                    {bout.oddsBlue}
+                  </span>
                 </div>
-                <h3 className="truncate text-base font-black text-[var(--text-primary)]">
+                <h3 className="mt-0.5 truncate text-base font-black text-[var(--text-primary)]">
                   {blue.fullName}
                 </h3>
                 {blue.nickname && (
@@ -395,48 +527,226 @@ export function BoutCard({
                     &ldquo;{blue.nickname}&rdquo;
                   </p>
                 )}
+                <p className="mt-1 text-[11px] font-semibold text-[var(--text-secondary)]">
+                  {blue.fightingStyle}
+                </p>
               </div>
+
               {bout.winnerFighterId === blue.id && (
                 <Trophy className="h-5 w-5 shrink-0 text-amber-500" />
               )}
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-1.5 text-[11px] text-[var(--text-secondary)]">
+            {/* Key Quick Stats */}
+            <div className="mt-3 grid grid-cols-2 gap-x-2 gap-y-1 border-t border-[var(--border-subtle)] pt-2.5 text-[11px] text-[var(--text-secondary)]">
               <div>
-                <span className="font-semibold text-[var(--text-primary)]">
+                <span className="font-bold text-[var(--text-primary)]">
                   {formatRecord(blue)}
                 </span>{" "}
-                ({t.bout.record})
+                ({t.bout.age}: {blue.age})
               </div>
-              <div>{blue.stance}</div>
+              <div className="text-right font-semibold text-[var(--text-primary)]">
+                {blue.stance}
+              </div>
               <div>
                 {t.bout.height}: {formatHeight(blue.heightCm)}
               </div>
-              <div>
+              <div className="text-right">
                 {t.bout.reach}: {formatReach(blue.reachCm)}
               </div>
             </div>
 
-            <div className="mt-2 flex items-center gap-1">
-              <span className="mr-1 text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
-                {t.bout.form}:
-              </span>
-              {blue.recentForm.split("").map((ch, i) => (
-                <span
-                  key={i}
-                  className={`flex h-4 w-4 items-center justify-center rounded text-[9px] font-black text-white ${
-                    ch === "W"
-                      ? "bg-emerald-600"
-                      : ch === "L"
-                        ? "bg-red-600"
-                        : "bg-slate-500"
-                  }`}
-                >
-                  {ch}
+            {/* Finish Method Pills + Form */}
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 text-[10px] font-bold">
+                <span className="rounded bg-red-600/15 px-1.5 py-0.5 text-red-600 dark:text-red-400">
+                  {blue.koWins} KO
                 </span>
-              ))}
+                <span className="rounded bg-purple-600/15 px-1.5 py-0.5 text-purple-600 dark:text-purple-400">
+                  {blue.subWins} SUB
+                </span>
+                <span className="rounded bg-slate-500/15 px-1.5 py-0.5 text-[var(--text-secondary)]">
+                  {blue.decWins} DEC
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                {blue.recentForm.split("").map((ch, i) => (
+                  <span
+                    key={i}
+                    className={`flex h-4 w-4 items-center justify-center rounded text-[9px] font-black text-white ${
+                      ch === "W"
+                        ? "bg-emerald-600"
+                        : ch === "L"
+                          ? "bg-red-600"
+                          : "bg-slate-500"
+                    }`}
+                  >
+                    {ch}
+                  </span>
+                ))}
+              </div>
             </div>
           </button>
+        </div>
+
+        {/* Toggle Complete Fight & Fighter Stats */}
+        <div className="mt-3.5">
+          <button
+            type="button"
+            onClick={() => setShowFullStats((v) => !v)}
+            data-testid={`toggle-stats-${bout.boutOrder}`}
+            className="flex w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-3.5 py-2 text-xs font-bold text-[var(--text-primary)] transition hover:border-red-500/60"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Activity className="h-3.5 w-3.5 text-red-500" />
+              {showFullStats ? t.bout.hideFullStats : t.bout.showFullStats}
+            </span>
+            {showFullStats ? (
+              <ChevronUp className="h-4 w-4 text-[var(--text-secondary)]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-[var(--text-secondary)]" />
+            )}
+          </button>
+
+          {showFullStats && (
+            <div className="mt-2.5 space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 p-4">
+              {/* Tactical Breakdown */}
+              {analysisText && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3 text-xs leading-relaxed">
+                  <p className="mb-1 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    <Swords className="h-3.5 w-3.5" />
+                    {t.bout.fightPreview}
+                  </p>
+                  <p className="text-[var(--text-secondary)]">{analysisText}</p>
+                </div>
+              )}
+
+              {/* Official Post-Fight Stats (when COMPLETED) */}
+              {bout.status === "COMPLETED" &&
+                bout.redSigStrikes !== null &&
+                bout.blueSigStrikes !== null && (
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+                    <p className="mb-2.5 text-center text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
+                      {t.bout.officialFightStats}
+                    </p>
+                    <div className="space-y-2.5">
+                      <StatCompareRow
+                        label={t.bout.sigStrikes}
+                        redVal={bout.redSigStrikes}
+                        blueVal={bout.blueSigStrikes}
+                        redDisplay={String(bout.redSigStrikes)}
+                        blueDisplay={String(bout.blueSigStrikes)}
+                      />
+                      <StatCompareRow
+                        label={t.bout.takedowns}
+                        redVal={bout.redTakedowns ?? 0}
+                        blueVal={bout.blueTakedowns ?? 0}
+                        redDisplay={String(bout.redTakedowns ?? 0)}
+                        blueDisplay={String(bout.blueTakedowns ?? 0)}
+                      />
+                      <div className="grid grid-cols-3 items-center pt-1 text-[11px]">
+                        <span className="font-mono font-bold text-[var(--text-primary)]">
+                          {bout.redControlTime ?? "0:00"}
+                        </span>
+                        <span className="text-center text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                          {t.bout.controlTime}
+                        </span>
+                        <span className="text-right font-mono font-bold text-[var(--text-primary)]">
+                          {bout.blueControlTime ?? "0:00"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+              {/* Striking & Grappling Complete Side-by-Side Comparison */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {/* Striking */}
+                <div className="space-y-2.5 rounded-lg bg-[var(--bg-surface)]/70 p-3">
+                  <p className="text-center text-[10px] font-black uppercase tracking-widest text-red-600 dark:text-red-400">
+                    {t.bout.strikingStats}
+                  </p>
+                  <StatCompareRow
+                    label={t.bout.slpm}
+                    redVal={red.slpm}
+                    blueVal={blue.slpm}
+                    redDisplay={red.slpm.toFixed(2)}
+                    blueDisplay={blue.slpm.toFixed(2)}
+                  />
+                  <StatCompareRow
+                    label={t.bout.strAcc}
+                    redVal={red.strAccPct}
+                    blueVal={blue.strAccPct}
+                    redDisplay={`${red.strAccPct}%`}
+                    blueDisplay={`${blue.strAccPct}%`}
+                  />
+                  <StatCompareRow
+                    label={t.bout.sapm}
+                    redVal={red.sapm}
+                    blueVal={blue.sapm}
+                    redDisplay={red.sapm.toFixed(2)}
+                    blueDisplay={blue.sapm.toFixed(2)}
+                    lowerIsBetter
+                  />
+                  <StatCompareRow
+                    label={t.bout.strDef}
+                    redVal={red.strDefPct}
+                    blueVal={blue.strDefPct}
+                    redDisplay={`${red.strDefPct}%`}
+                    blueDisplay={`${blue.strDefPct}%`}
+                  />
+                </div>
+
+                {/* Grappling & Physical */}
+                <div className="space-y-2.5 rounded-lg bg-[var(--bg-surface)]/70 p-3">
+                  <p className="text-center text-[10px] font-black uppercase tracking-widest text-blue-600 dark:text-blue-400">
+                    {t.bout.grapplingStats}
+                  </p>
+                  <StatCompareRow
+                    label={t.bout.tdAvg}
+                    redVal={red.tdAvg}
+                    blueVal={blue.tdAvg}
+                    redDisplay={red.tdAvg.toFixed(2)}
+                    blueDisplay={blue.tdAvg.toFixed(2)}
+                  />
+                  <StatCompareRow
+                    label={t.bout.tdAcc}
+                    redVal={red.tdAccPct}
+                    blueVal={blue.tdAccPct}
+                    redDisplay={`${red.tdAccPct}%`}
+                    blueDisplay={`${blue.tdAccPct}%`}
+                  />
+                  <StatCompareRow
+                    label={t.bout.tdDef}
+                    redVal={red.tdDefPct}
+                    blueVal={blue.tdDefPct}
+                    redDisplay={`${red.tdDefPct}%`}
+                    blueDisplay={`${blue.tdDefPct}%`}
+                  />
+                  <StatCompareRow
+                    label={t.bout.subAvg}
+                    redVal={red.subAvg}
+                    blueVal={blue.subAvg}
+                    redDisplay={red.subAvg.toFixed(1)}
+                    blueDisplay={blue.subAvg.toFixed(1)}
+                  />
+                </div>
+              </div>
+
+              {/* Additional Physicals */}
+              <div className="grid grid-cols-3 items-center rounded-lg bg-[var(--bg-surface)]/60 px-3 py-2 text-[11px]">
+                <span className="font-mono font-bold">
+                  {red.legReachCm}cm • {red.avgFightTime}
+                </span>
+                <span className="text-center text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                  {t.bout.legReach} / {t.bout.avgFightTime}
+                </span>
+                <span className="text-right font-mono font-bold">
+                  {blue.legReachCm}cm • {blue.avgFightTime}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Community Consensus Bar */}
@@ -464,7 +774,7 @@ export function BoutCard({
           </div>
         </div>
 
-        {/* Official Result Banner (when COMPLETED / CANCELLED / NC / DRAW) */}
+        {/* Official Result Banner */}
         {bout.status !== "SCHEDULED" && (
           <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
